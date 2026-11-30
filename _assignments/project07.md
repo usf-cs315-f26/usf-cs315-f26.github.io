@@ -49,7 +49,7 @@ This program illustrates a Control Hazard. Since the `jal` instruction means tha
 
 ## Given
 1. You may use any of the circuits shown in lecture, including the pipeline registers and disassembly circuit.
-1. project07-given includes a simplified single-cycle processor including:
+1. `project07-template` includes a simplified single-cycle processor including:
     1. Support for RAM including lw and sw
     1. An implementation of the ASCII-based disassembler, including the decoder which outputs the inum to match the disassembler's ROM.
     1. Instruction memory, including assembly source and hex files, for:
@@ -59,9 +59,10 @@ This program illustrates a Control Hazard. Since the `jal` instruction means tha
 
 ## Rubric
 - 10 pts: passes `00-add-3nop`, `01-add-2nop`, `02-jal`, `03-lw` test cases
-- 70 pts: passes the `04-add-fwd` test case
+- 20 pts: passes the `04-add-fwd` test case
 - 10 pts: passes the `05-ld-stl` test case 
 - 10 pts: passes the `06-jal-fls` test case
+- 50 pts: Review your work with the instructor on Wed 12/9.
 
 ## Extra credit
 
