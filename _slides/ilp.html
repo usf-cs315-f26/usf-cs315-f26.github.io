@@ -1,0 +1,312 @@
+---
+layout: raw
+---
+# Instruction Level Parallelism
+---
+# Beyond CPI = 1
+
+We built a pipelined processor with a hazard unit. How do real processors go even faster?
+
+---
+
+## The Iron Law
+
+```text
+Time = Instructions × CPI × Cycle Time
+```
+
+1. Compilers reduce Instructions <!-- .element: class="fragment" -->
+1. Pipelining reduces Cycle Time <!-- .element: class="fragment" -->
+1. Our hazard unit keeps CPI close to... what? <!-- .element: class="fragment" -->
+
+---
+
+## What's the best CPI our pipeline can get?
+
+1. At best, one instruction finishes per cycle: CPI = 1 <!-- .element: class="fragment" -->
+1. Load-use stalls and branch flushes push us above 1 <!-- .element: class="fragment" -->
+1. To beat CPI = 1, we must finish more than one instruction per cycle <!-- .element: class="fragment" -->
+
+---
+
+# Go Wider
+
+---
+
+## Superscalar
+
+1. Fetch, decode, and execute 2 instructions per cycle <!-- .element: class="fragment" -->
+1. Best case CPI = 0.5, so we talk about IPC (instructions per cycle) instead <!-- .element: class="fragment" -->
+1. Which of these instructions can issue together? <!-- .element: class="fragment" -->
+
+```text
+add  x1, x2, x3
+sub  x4, x5, x6
+and  x7, x1, x4
+or   x8, x9, x10
+```
+<!-- .element: class="fragment" -->
+
+---
+
+## Pairing
+
+```text
+add  x1, x2, x3     # cycle 1
+sub  x4, x5, x6     # cycle 1: independent of add
+and  x7, x1, x4     # cycle 2: needs x1 AND x4
+or   x8, x9, x10    # cycle 2: independent of and
+```
+
+---
+
+## Extend Your Hazard Unit
+
+1. The second instruction in a pair must compare its rs1 and rs2 against the first instruction's rd <!-- .element: class="fragment" -->
+1. Forwarding muxes grow from 3 inputs (register file, EX/MEM, MEM/WB) to 5 <!-- .element: class="fragment" -->
+1. 4 source operands per cycle instead of 2 <!-- .element: class="fragment" -->
+1. Comparisons grow roughly N² with issue width. Why not build a 64-wide processor? <!-- .element: class="fragment" -->
+
+---
+
+## Can you imagine any problems?
+
+1. Real code is full of dependencies <!-- .element: class="fragment" -->
+1. A dual-issue in-order pipeline often issues only one instruction <!-- .element: class="fragment" -->
+1. Worse: one slow instruction stops everything behind it <!-- .element: class="fragment" -->
+
+---
+
+# Don't Wait in Line
+
+---
+
+## The Slow Load
+
+```text
+lw   x5, 0(x10)     # cache miss: ~100 cycles
+add  x6, x5, x7     # needs x5
+addi x11, x11, 1    # independent
+sub  x12, x13, x14  # independent
+```
+
+In order, how long do the addi and sub wait? <!-- .element: class="fragment" -->
+
+---
+
+## Could the compiler fix this?
+
+1. Sometimes: it can move independent instructions above the add <!-- .element: class="fragment" -->
+1. But the compiler can't know which loads will miss in the cache <!-- .element: class="fragment" -->
+1. The hardware can see it at run time <!-- .element: class="fragment" -->
+
+---
+
+## Out-of-Order Execution
+
+1. Decoded instructions wait in an issue queue <!-- .element: class="fragment" -->
+1. Any instruction whose operands are ready may execute <!-- .element: class="fragment" -->
+1. Dataflow order, not program order <!-- .element: class="fragment" -->
+1. The addi and sub execute while the lw waits on memory <!-- .element: class="fragment" -->
+
+---
+
+## Can you imagine any problems?
+
+```text
+lw   x5, 0(x10)     # slow
+add  x6, x5, x7     # reads the lw's x5
+addi x5, x11, 1     # writes a NEW x5
+sw   x5, 0(x12)     # reads the addi's x5
+```
+
+The addi is ready right away. What happens if it executes first? <!-- .element: class="fragment" -->
+
+---
+
+# Fake Dependencies
+
+---
+
+## Three Kinds of Dependencies
+
+1. RAW (read after write): add needs the lw's x5. Real data flow <!-- .element: class="fragment" -->
+1. WAR (write after read): addi overwrites x5 before add reads it <!-- .element: class="fragment" -->
+1. WAW (write after write): lw finishes late and clobbers the addi's x5 <!-- .element: class="fragment" -->
+1. Our in-order pipeline only ever has RAW hazards. Why? <!-- .element: class="fragment" -->
+
+---
+
+## Your Turn: Classify
+
+```text
+add  t0, t1, t2
+sub  t1, t3, t4
+mul  t0, t5, t6
+or   t2, t0, t1
+```
+
+1. add → sub: WAR on t1 <!-- .element: class="fragment" -->
+1. add → mul: WAW on t0 <!-- .element: class="fragment" -->
+1. add → or: WAR on t2 <!-- .element: class="fragment" -->
+1. mul → or (t0) and sub → or (t1): RAW <!-- .element: class="fragment" -->
+
+---
+
+## Names vs. Data
+
+1. The addi doesn't need the old x5. It just reuses the name <!-- .element: class="fragment" -->
+1. WAR and WAW are name dependencies, not data dependencies <!-- .element: class="fragment" -->
+1. RISC-V has only 31 names to go around <!-- .element: class="fragment" -->
+1. Idea: give every new value its own register <!-- .element: class="fragment" -->
+
+---
+
+## Register Renaming
+
+1. Physical register file: many more registers than x1-x31 (e.g. 128) <!-- .element: class="fragment" -->
+1. Register Alias Table (RAT): maps each architectural register to its current physical register <!-- .element: class="fragment" -->
+1. Free list: physical registers not in use <!-- .element: class="fragment" -->
+1. Every instruction that writes rd gets a fresh physical register <!-- .element: class="fragment" -->
+
+---
+
+## Rename It
+
+RAT starts as xN→pN. Free list starts at p32
+
+```text
+lw   x5, 0(x10)      →   lw   p32, 0(p10)     # RAT: x5 → p32
+add  x6, x5, x7      →   add  p33, p32, p7    # RAT: x6 → p33
+addi x5, x11, 1      →   addi p34, p11, 1     # RAT: x5 → p34
+sw   x5, 0(x12)      →   sw   p34, 0(p12)
+```
+
+---
+
+## What's Left?
+
+1. The addi depends only on p11, so it can run immediately <!-- .element: class="fragment" -->
+1. The sw depends on p34, not on the lw <!-- .element: class="fragment" -->
+1. Only the real RAW remains: lw → add through p32 <!-- .element: class="fragment" -->
+
+---
+
+## Renaming in a Loop
+
+```text
+loop:
+  lw   t0, 0(a0)
+  addi t0, t0, 1
+  sw   t0, 0(a0)
+  addi a0, a0, 4
+  bne  a0, a1, loop
+```
+
+RAT starts as a0→p10, a1→p11. Free list: p40, p41, p42, ...
+
+Rename two iterations. Can iteration 2 start before iteration 1 finishes?
+
+---
+
+## Each Iteration Gets Its Own t0
+
+```text
+# iteration 1
+lw   p40, 0(p10)
+addi p41, p40, 1
+sw   p41, 0(p10)
+addi p42, p10, 4
+bne  p42, p11, loop
+# iteration 2
+lw   p43, 0(p42)
+addi p44, p43, 1
+sw   p44, 0(p42)
+addi p45, p42, 4
+bne  p45, p11, loop
+```
+
+With branch prediction, the hardware "unrolls" the loop for you <!-- .element: class="fragment" -->
+
+---
+
+## What About Memory?
+
+1. Does `sw x5, 0(x12)` write the address that `lw x5, 0(x10)` reads? <!-- .element: class="fragment" -->
+1. Registers are easy to compare by name, but addresses aren't known until execute <!-- .element: class="fragment" -->
+1. Load/store queues track (and predict!) memory ordering.  <!-- .element: class="fragment" -->
+
+---
+
+# Keeping It Correct
+
+---
+
+## Can you imagine any problems?
+
+```text
+lw   x5, 0(x10)     # page fault!
+addi x11, x11, 1    # already executed out of order
+```
+
+The OS expects precise state: everything before the fault is done, and nothing after it <!-- .element: class="fragment" -->
+
+---
+
+## Reorder Buffer (ROB)
+
+1. Instructions enter the ROB in program order <!-- .element: class="fragment" -->
+1. They execute out of order <!-- .element: class="fragment" -->
+1. They commit (update architectural state) in order, from the head of the ROB <!-- .element: class="fragment" -->
+1. On a fault, flush everything younger than the faulting instruction <!-- .element: class="fragment" -->
+
+---
+
+## Speculation
+
+1. A branch misprediction is the same problem as a fault <!-- .element: class="fragment" -->
+1. Predict the branch, keep fetching, and execute speculatively <!-- .element: class="fragment" -->
+1. Mispredicted? Flush the younger instructions from the ROB <!-- .element: class="fragment" -->
+1. Our pipeline's branch flush is the tiny version of this <!-- .element: class="fragment" -->
+
+---
+
+## The Whole Machine
+
+1. In order: Fetch, Decode, Rename, enter the ROB <!-- .element: class="fragment" -->
+1. Out of order: Issue, Execute, Write back <!-- .element: class="fragment" -->
+1. In order: Commit <!-- .element: class="fragment" -->
+
+---
+
+## Real Machines
+
+1. Modern high-end cores are roughly 6-10 wide, with hundreds of ROB entries and physical registers <!-- .element: class="fragment" -->
+1. Out-of-order RISC-V is open source: the [Berkeley Out-of-Order Machine (BOOM)](https://github.com/riscv-boom/riscv-boom) <!-- .element: class="fragment" -->
+
+---
+
+## Spectre, Revisited
+
+```text
+  bgeu a0, a1, out    # if (i < len): mispredicted!
+  add  t0, a2, a0
+  lbu  t1, 0(t0)      # secret = array1[i]
+  slli t1, t1, 6      # one cache line per value
+  add  t2, a3, t1
+  lbu  t3, 0(t2)      # touch array2[secret * 64]
+out:
+```
+
+1. The ROB undoes the registers, but not the cache <!-- .element: class="fragment" -->
+1. Time the accesses to array2 to find which line is fast <!-- .element: class="fragment" -->
+
+---
+
+## Takeaways
+
+1. Superscalar: more than one instruction per cycle <!-- .element: class="fragment" -->
+1. Out-of-order: don't let slow instructions block fast ones <!-- .element: class="fragment" -->
+1. Renaming: remove the fake (WAR, WAW) dependencies <!-- .element: class="fragment" -->
+1. ROB: execute out of order, commit in order <!-- .element: class="fragment" -->
+1. Every trick has a cost: complexity, power, and security <!-- .element: class="fragment" -->
